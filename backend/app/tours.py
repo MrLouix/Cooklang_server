@@ -51,6 +51,7 @@ class Gestionnaire:
         self.ctx = ctx
         self.file: asyncio.Queue[Tour] = asyncio.Queue()
         self.actifs: dict[str, Tour] = {}  # par discussion
+        self.exclusif = asyncio.Lock()  # un seul tour à la fois (M-5), retouches de l'éditeur comprises
         self._tache: asyncio.Task | None = None
 
     # --- cycle de vie -----------------------------------------------------
@@ -59,7 +60,7 @@ class Gestionnaire:
         self.ctx.base.executer(
             "UPDATE messages SET etat = 'erreur', erreur = 'interrompu' WHERE etat = 'en_cours'"
         )
-        self.file, self.actifs = asyncio.Queue(), {}
+        self.file, self.actifs, self.exclusif = asyncio.Queue(), {}, asyncio.Lock()
         self._tache = asyncio.create_task(self._boucle())
 
     async def arreter(self) -> None:
@@ -72,7 +73,8 @@ class Gestionnaire:
         while True:
             tour = await self.file.get()
             try:
-                await self._executer(tour)
+                async with self.exclusif:
+                    await self._executer(tour)
             except asyncio.CancelledError:
                 raise
             except Exception as erreur:  # noqa: BLE001 — un tour raté ne doit pas arrêter la file
@@ -204,7 +206,7 @@ class Gestionnaire:
             {nom: textes.get(nom, "") for nom in TRANSVERSAUX},
         )
 
-    def _moteur_du_tour(self):
+    def moteur_du_tour(self):
         """Le moteur de secours reste en service quelques heures après un crédit épuisé, puis le principal est réessayé."""
         secours, depuis = self.ctx.moteur_secours, self.ctx.base.meta("quota_atteint")
         if secours and depuis:
@@ -273,7 +275,7 @@ class Gestionnaire:
             return
         tour.debut = time.monotonic()
         tour.publier("debut", {})
-        moteur = self._moteur_du_tour()
+        moteur = self.moteur_du_tour()
         final = await self._tenter(tour, discussion, moteur)
         secours = self.ctx.moteur_secours
         if (

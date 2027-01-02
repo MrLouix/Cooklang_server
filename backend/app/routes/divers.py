@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .. import parametres as mod_parametres
@@ -20,17 +20,12 @@ from ..db import maintenant
 from ..initialisation import FICHIERS_MEMOIRE
 from ..propositions import Refus
 from .commun import contexte
+from .commun import refuser as _refus
 from .discussions import _modele
 
 routeur = APIRouter(prefix="/api")
 
 # --- propositions -----------------------------------------------------------
-
-
-def _refus(refus: Refus) -> JSONResponse:
-    return JSONResponse(
-        {"code": refus.code, "message": refus.message, **refus.details}, status_code=refus.statut
-    )
 
 
 @routeur.get("/propositions/{identifiant}")
@@ -112,15 +107,19 @@ def relancer_synchro(ctx: Contexte = Depends(contexte)) -> dict:
 def quota(ctx: Contexte = Depends(contexte)) -> dict:
     """M-6 : coût cumulé du mois. Le crédit du CLI et la dépense du moteur API sont comptés à part."""
     mois = maintenant()[:7]
-    filtre = "role = 'assistant' AND cree_le LIKE ?"
+    # Les retouches demandées dans l'éditeur (F-17) consomment le même crédit que les tours de discussion.
+    depenses = (
+        "(SELECT moteur, cout, cree_le FROM messages WHERE role = 'assistant' "
+        "UNION ALL SELECT moteur, cout, cree_le FROM retouches)"
+    )
     total = ctx.base.ligne(
         f"SELECT coalesce(sum(CASE WHEN moteur IN ('api', 'openai') THEN 0 ELSE cout END), 0) AS c, "
-        f"coalesce(sum(CASE WHEN moteur IN ('api', 'openai') THEN cout ELSE 0 END), 0) AS api, count(*) AS n FROM messages WHERE {filtre}",
+        f"coalesce(sum(CASE WHEN moteur IN ('api', 'openai') THEN cout ELSE 0 END), 0) AS api, count(*) AS n FROM {depenses} WHERE cree_le LIKE ?",
         (f"{mois}%",),
     )
     historique = ctx.base.lignes(
-        "SELECT substr(cree_le, 1, 7) AS mois, round(sum(cout), 4) AS cout, count(*) AS tours FROM messages "
-        "WHERE role = 'assistant' GROUP BY 1 ORDER BY 1 DESC LIMIT 12"
+        f"SELECT substr(cree_le, 1, 7) AS mois, round(sum(cout), 4) AS cout, count(*) AS tours FROM {depenses} "
+        "GROUP BY 1 ORDER BY 1 DESC LIMIT 12"
     )
     atteint = (ctx.base.meta("quota_atteint") or "")[:7] == mois
     secours = ctx.moteur_secours
@@ -128,7 +127,7 @@ def quota(ctx: Contexte = Depends(contexte)) -> dict:
         "mois": mois, "cout": round(total["c"], 4), "cout_api": round(total["api"], 4), "tours": total["n"],
         "credit": ctx.config.credit_mensuel, "atteint": atteint, "historique": historique,
         "moteur": ctx.moteur.nom, "secours": secours.nom if secours else None,
-        "secours_actif": bool(secours) and ctx.tours._moteur_du_tour() is secours,
+        "secours_actif": bool(secours) and ctx.tours.moteur_du_tour() is secours,
     }  # fmt: skip
 
 
@@ -210,8 +209,7 @@ async def sante(ctx: Contexte = Depends(contexte)) -> dict:
         "cli": await ctx.moteur.version(),
         "moteur_secours": ctx.moteur_secours.nom if ctx.moteur_secours else None,
         "git": _version("git", "--version"),
-        "rclone": _version("rclone", "version"),
-        "node": _version("node", "--version"),
+        "cook": _version(ctx.config.cook_bin, "--version"),
         "ocr": shutil.which("tesseract") is not None,
         "modeles": ctx.moteur.modeles(),
         "modele_defaut": _modele(ctx, None),

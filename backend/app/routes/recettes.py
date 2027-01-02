@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from .. import cooklang, rangement
 from ..contexte import Contexte
 from ..parametres import normaliser
-from .commun import chemin_sur, contexte
+from ..propositions import Refus
+from ..synchro import CONFLIT
+from .commun import chemin_sur, contexte, refuser
 
 routeur = APIRouter(prefix="/api/recettes", tags=["recettes"])
 
@@ -14,13 +17,14 @@ class Restauration(BaseModel):
     sha: str
 
 
-def _recettes(ctx: Contexte) -> list[str]:
-    racine = ctx.recettes.racine
-    return sorted(
-        str(f.relative_to(racine))
-        for f in racine.rglob("*.cook")
-        if not any(p.startswith(".") for p in f.relative_to(racine).parts)
-    )
+class Edition(BaseModel):
+    contenu: str
+    empreinte: str | None = None  # du fichier ouvert dans l'éditeur ; vide = nouvelle recette
+
+
+class Renommage(BaseModel):
+    nom: str
+    empreinte: str  # de la version affichée : on ne range pas un fichier modifié entre-temps
 
 
 def _existant(ctx: Contexte, chemin: str) -> str:
@@ -35,9 +39,9 @@ def arborescence(q: str = "", ctx: Contexte = Depends(contexte)) -> dict:
     """F-10 : navigation par catégorie et recherche plein texte."""
     mots = [normaliser(m) for m in q.split() if m]
     categories: dict[str, list[dict]] = {}
-    for chemin in _recettes(ctx):
+    for chemin in rangement.recettes(ctx):
         categorie, _, nom = chemin.rpartition("/")
-        entree = {"chemin": chemin, "nom": nom.removesuffix(".cook"), "conflit": ".conflit-" in nom}
+        entree = {"chemin": chemin, "nom": nom.removesuffix(".cook"), "conflit": CONFLIT in nom}
         if mots:
             contenu = ctx.recettes.lire(chemin) or ""
             cible = normaliser(chemin + "\n" + contenu)
@@ -83,6 +87,7 @@ def restaurer(
     """F-8 : restaure une version par un nouveau commit, sans réécrire l'historique."""
     chemin_sur(ctx.recettes, chemin)
     with ctx.synchro.verrou:
+        ctx.synchro.importer_externes()
         try:
             sha = ctx.recettes.restaurer(chemin, corps.sha)
         except Exception as erreur:  # noqa: BLE001
@@ -91,12 +96,66 @@ def restaurer(
     return {"chemin": chemin, "commit": sha, "contenu": ctx.recettes.lire(chemin)}
 
 
+@routeur.post("/{chemin:path}/renommer")
+def renommer(chemin: str, corps: Renommage, taches: BackgroundTasks, ctx: Contexte = Depends(contexte)):
+    """F-18 : nouveau nom dans la même catégorie."""
+    try:
+        resultat = rangement.renommer(ctx, _existant(ctx, chemin), corps.nom, corps.empreinte)
+    except Refus as refus:
+        return refuser(refus)
+    taches.add_task(ctx.synchro.apres_commit)
+    return resultat
+
+
+@routeur.delete("/{chemin:path}")
+def supprimer(chemin: str, empreinte: str, taches: BackgroundTasks, ctx: Contexte = Depends(contexte)):
+    """F-18 : suppression du fichier et de son image ; l'historique Git garde toutes les versions."""
+    try:
+        resultat = rangement.supprimer(ctx, _existant(ctx, chemin), empreinte)
+    except Refus as refus:
+        return refuser(refus)
+    taches.add_task(ctx.synchro.apres_commit)
+    return resultat
+
+
+@routeur.get("/{chemin:path}/rendu")
+def rendu(chemin: str, echelle: float = Query(1, gt=0, le=100), ctx: Contexte = Depends(contexte)) -> dict:
+    """F-16 : recette mise en page par CookCLI, quantités à l'échelle demandée."""
+    contenu = ctx.recettes.lire(_existant(ctx, chemin)) or ""
+    try:
+        recette, _ = cooklang.lire(contenu, ctx.config.cook_bin, echelle)
+    except cooklang.ErreurCook as erreur:
+        return {"rendu": None, "erreurs": erreur.messages}
+    return {"rendu": cooklang.rendre(recette, contenu), "erreurs": []}
+
+
+@routeur.put("/{chemin:path}")
+def enregistrer(
+    chemin: str, corps: Edition, taches: BackgroundTasks, confirmer_exclusions: bool = False,
+    forcer: bool = False, ctx: Contexte = Depends(contexte),
+):  # fmt: skip
+    """F-16 : création ou modification directe, avec les contrôles d'une proposition."""
+    chemin_sur(ctx.recettes, chemin)
+    if not chemin.endswith(".cook"):
+        raise HTTPException(400, "Une recette est un fichier `.cook`.")
+    try:
+        resultat = ctx.propositions.enregistrer_edition(
+            chemin, corps.contenu, corps.empreinte, confirmer_exclusions, forcer
+        )
+    except Refus as refus:
+        return refuser(refus)
+    taches.add_task(ctx.synchro.apres_commit)
+    return resultat
+
+
 @routeur.get("/{chemin:path}")
 def lire(chemin: str, ctx: Contexte = Depends(contexte)) -> dict:
     chemin = _existant(ctx, chemin)
     return {
         "chemin": chemin,
         "contenu": ctx.recettes.lire(chemin),
+        "empreinte": ctx.recettes.empreinte(chemin),
         "historique": ctx.recettes.historique(chemin),
         "discussions": discussions(chemin, ctx),
+        "citee_par": rangement.citee_par(ctx, chemin),
     }

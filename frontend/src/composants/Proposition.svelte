@@ -131,10 +131,7 @@
 
   {#if resultat}
     <div class="encart ok">
-      Commit {resultat.commit?.slice(0, 8)} — synchronisation lancée.
-      {#if resultat.conflits?.length}
-        <br />Conflit avec Drive : la version du Drive est conservée dans {resultat.conflits.join(', ')}.
-      {/if}
+      Commit {resultat.commit?.slice(0, 8)}.
       {#each resultat.avertissements || [] as a}<br />{a}{/each}
     </div>
   {/if}

@@ -83,10 +83,10 @@ class MoteurAPI:
         return self._client
 
     # --- exécution --------------------------------------------------------
-    def _parametres(self, modele: str, etat: dict, ephemere: bool) -> dict:
+    def _parametres(self, modele: str, etat: dict, ephemere: bool, jetons_max: int = 1024) -> dict:
         parametres = {
             "model": modele,
-            "max_tokens": 1024 if ephemere else 64000,
+            "max_tokens": jetons_max if ephemere else 64000,
             "thinking": {"type": "adaptive"},
             "messages": etat["messages"],
             "betas": [],
@@ -139,7 +139,7 @@ class MoteurAPI:
         try:
             for _ in range(MAX_ITERATIONS):
                 async with self.client.beta.messages.stream(
-                    **self._parametres(modele, etat, demande.ephemere)
+                    **self._parametres(modele, etat, demande.ephemere, demande.jetons_max)
                 ) as flux:
                     async for ev in flux:
                         if ev.type == "content_block_start" and ev.content_block.type == "text":

@@ -4,6 +4,7 @@
   import { app, appliquerTheme } from './lib/etat.svelte.js';
   import Chat from './ecrans/Chat.svelte';
   import Discussions from './ecrans/Discussions.svelte';
+  import NouvelleRecette from './ecrans/NouvelleRecette.svelte';
   import Parametres from './ecrans/Parametres.svelte';
   import Recette from './ecrans/Recette.svelte';
   import Recettes from './ecrans/Recettes.svelte';
@@ -86,6 +87,8 @@
     {#key app.route.param}<Recette chemin={app.route.param} />{/key}
   {:else if app.route.ecran === 'recettes'}
     <Recettes />
+  {:else if app.route.ecran === 'nouvelle-recette'}
+    <NouvelleRecette />
   {:else if app.route.ecran === 'references'}
     <References />
   {:else if app.route.ecran === 'parametres'}

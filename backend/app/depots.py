@@ -42,17 +42,22 @@ class Depot:
             raise ErreurGit((proc.stderr or proc.stdout).strip())
         return proc.stdout
 
-    def initialiser(self, ignorer: list[str] | None = None) -> None:
+    def initialiser(self, ignorer: list[str] | None = None, exclure: list[str] | None = None) -> None:
+        """`ignorer` va dans un `.gitignore` versionné ; `exclure` reste dans `.git`, sans rien ajouter au dossier."""
         self.racine.mkdir(parents=True, exist_ok=True)
         if not (self.racine / ".git").exists():
             self.git("init", "-q", "-b", "main")
+        if exclure:
+            fichier = self.racine / ".git" / "info" / "exclude"
+            fichier.parent.mkdir(exist_ok=True)
+            fichier.write_text("\n".join(exclure) + "\n")
         if ignorer:
             fichier = self.racine / ".gitignore"
             lignes = fichier.read_text().splitlines() if fichier.exists() else []
             manquantes = [i for i in ignorer if i not in lignes]
             if manquantes:
                 fichier.write_text("\n".join(lignes + manquantes) + "\n")
-        self.commiter_tout("Initialisation")
+        self.commiter_tout("Modification externe" if self.tete() else "Initialisation")
 
     def resoudre(self, chemin: str) -> Path:
         """Chemin absolu sûr à l'intérieur du dépôt."""
@@ -98,19 +103,29 @@ class Depot:
 
     def version(self, chemin: str, sha: str) -> str | None:
         self.resoudre(chemin)
-        proc_sortie = self.git("show", f"{sha}:{chemin}", verifier=False)
-        return proc_sortie if proc_sortie or self._existe_dans(sha, chemin) else None
+        if not self._existe_dans(sha, chemin):
+            chemin = self._ancien_nom(sha, chemin)
+            if not chemin:
+                return None
+        return self.git("show", f"{sha}:{chemin}", verifier=False)
+
+    def _ancien_nom(self, sha: str, chemin: str) -> str | None:
+        """Nom que portait le fichier dans ce commit de son historique, s'il a été renommé depuis."""
+        for bloc in self.git("log", "--follow", "--format=%x1e%H", "--name-only", "--", chemin).split("\x1e"):
+            commit, _, noms = bloc.partition("\n")
+            if commit == sha and noms.strip():
+                return noms.strip().splitlines()[-1]
+        return None
 
     def _existe_dans(self, sha: str, chemin: str) -> bool:
         return bool(self.git("ls-tree", sha, "--", chemin, verifier=False).strip())
 
-    def modifies_depuis(self, sha: str | None) -> set[str]:
-        """Fichiers modifiés entre `sha` et HEAD (tous les fichiers suivis si `sha` est vide)."""
-        if not self.tete():
-            return set()
-        if not sha or not self.git("cat-file", "-t", sha, verifier=False).strip():
-            return set(self.git("ls-files", "-z").split("\0")) - {""}
-        return set(self.git("diff", "--name-only", "-z", sha, "HEAD").split("\0")) - {""}
+    def changements(self) -> list[str]:
+        """Fichiers du dossier qui diffèrent du dernier commit, hors fichiers ignorés."""
+        self.git("add", "-A")
+        return sorted(
+            set(self.git("diff", "--cached", "--name-only", "--no-renames", "-z").split("\0")) - {""}
+        )
 
     def fichiers(self) -> list[str]:
         return sorted(f for f in self.git("ls-files", "-z").split("\0") if f)
@@ -141,6 +156,25 @@ class Depot:
         if not cible.exists():
             return None
         cible.unlink()
+        return self.commiter_tout(message)
+
+    def reorganiser(
+        self,
+        message: str,
+        deplacements: dict[str, str] | None = None,
+        ecritures: dict[str, str] | None = None,
+        suppressions: list[str] | None = None,
+    ) -> str | None:
+        """Déplacements, puis réécritures, puis suppressions, en un seul commit."""
+        deplacements = {self.resoudre(a): self.resoudre(b) for a, b in (deplacements or {}).items()}
+        textes = {self.resoudre(c): texte for c, texte in (ecritures or {}).items()}
+        retires = [self.resoudre(c) for c in suppressions or []]
+        for source, cible in deplacements.items():
+            source.rename(cible)
+        for cible, texte in textes.items():
+            cible.write_text(texte, encoding="utf-8")
+        for fichier in retires:
+            fichier.unlink(missing_ok=True)
         return self.commiter_tout(message)
 
     def restaurer(self, chemin: str, sha: str) -> str | None:

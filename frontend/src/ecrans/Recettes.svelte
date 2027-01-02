@@ -24,6 +24,7 @@
   <header class="entete">
     <h1>Recettes</h1>
     {#if categories}<span class="secondaire">{total} fichier{total > 1 ? 's' : ''}</span>{/if}
+    <a class="btn petit principal" href="#/nouvelle-recette">+ Nouvelle</a>
   </header>
   <div class="corps">
     <input
@@ -39,7 +40,7 @@
       <div class="vide">
         {recherche
           ? 'Aucune recette ne correspond.'
-          : "Aucune recette pour l'instant. Elles apparaîtront ici après ton premier « Enregistrer »."}
+          : "Aucune recette pour l'instant. Crée la première avec « + Nouvelle », ou demande-la dans une discussion."}
       </div>
     {:else}
       {#each categories as categorie (categorie.nom)}

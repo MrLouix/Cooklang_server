@@ -24,19 +24,13 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: backend/outils/package-lock.json
       - run: uv sync --frozen --python 3.12
       - name: Lint
         run: uv run ruff check --output-format=github .
       - name: Format
         run: uv run ruff format --check .
-      - name: Parseur Cooklang
-        run: npm ci
-        working-directory: backend/outils
+      - name: CookCLI
+        run: ../deploiement/installer-cook.sh "$HOME/.local/bin" && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Tests
         run: uv run pytest
 
@@ -87,7 +81,7 @@ jobs:
         working-directory: backend
         run: |
           uv sync --frozen --python 3.12
-          (cd outils && npm ci)
+          ../deploiement/installer-cook.sh "$RUNNER_TEMP/bin" && export PATH="$RUNNER_TEMP/bin:$PATH"
           AC_RACINE="$RUNNER_TEMP/aide-culinaire" AC_MOTEUR=factice AC_PORT=8765 uv run python -m app &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8765/api/session && break; sleep 1; done
       - name: Parcours

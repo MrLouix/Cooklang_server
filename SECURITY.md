@@ -12,7 +12,7 @@ Garde-fous en place :
 - Le contenu des pages web lues par l'assistant est traité comme non fiable ; l'absence d'écriture et la validation manuelle bornent l'effet d'une injection d'instructions.
 - Le HTML rendu dans l'interface est assaini (DOMPurify).
 - Les liens ajoutés à la base documentaire doivent pointer vers un hôte public : les adresses locales et privées sont refusées.
-- Les secrets (jeton Claude, clé de déploiement, configuration rclone) vivent hors dépôt, en lecture seule pour le service, et ne sont renvoyés par aucune route.
+- Les secrets (jeton Claude, clé de déploiement) vivent hors dépôt, en lecture seule pour le service, et ne sont renvoyés par aucune route.
 
 ## Signaler une vulnérabilité
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sauvegarde quotidienne (X-5) : base SQLite, agent/ (mémoire, paramètres, documents, pièces jointes)
-# et sessions du CLI. Les recettes sont déjà couvertes par Git et Drive.
+# et sessions du CLI. Les recettes sont déjà couvertes par Git et Syncthing.
 #   0 3 * * * /chemin/deploiement/sauvegarde.sh /mnt/nas/aide-culinaire
 set -euo pipefail
 

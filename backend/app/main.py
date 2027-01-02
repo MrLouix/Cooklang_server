@@ -13,23 +13,21 @@ from fastapi.staticfiles import StaticFiles
 from .config import Config
 from .contexte import creer_contexte
 from .moteur.base import Engine
-from .routes import discussions, divers, recettes, references
+from .routes import discussions, divers, edition, recettes, references
 
 journal = logging.getLogger("aide-culinaire")
 PUBLIQUES = {"/api/session", "/api/connexion"}
 
 
 async def _controle_periodique(ctx) -> None:
-    """C-9 : importe régulièrement les modifications faites côté Drive, et vérifie les liens une fois par jour."""
+    """C-9 : commite régulièrement les modifications reçues par Syncthing, et vérifie les liens une fois par jour."""
     tours = 0
     while True:
         await asyncio.sleep(ctx.config.intervalle_controle)
         tours += 1
         try:
-            if ctx.synchro.drive_actif:
-                bilan = await asyncio.to_thread(ctx.synchro.importer_externes)
-                if bilan["importes"] or bilan["conflits"]:
-                    await asyncio.to_thread(ctx.synchro.apres_commit)
+            if await asyncio.to_thread(ctx.synchro.importer_externes):
+                await asyncio.to_thread(ctx.synchro.apres_commit)
             if tours % max(1, int(86400 / ctx.config.intervalle_controle)) == 0:
                 await asyncio.to_thread(ctx.references.verifier_liens)
         except Exception:  # noqa: BLE001
@@ -65,7 +63,7 @@ def creer_application(
             reponse.headers["Cache-Control"] = "no-cache"
         return reponse
 
-    for module in (discussions, recettes, references, divers):
+    for module in (discussions, recettes, edition, references, divers):
         app.include_router(module.routeur)
     if config.front.is_dir():
         app.mount("/", StaticFiles(directory=config.front, html=True), name="pwa")

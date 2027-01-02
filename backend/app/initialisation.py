@@ -39,6 +39,9 @@ Résultats d'essais à retenir (date, recette, variable modifiée, résultat).
 
 FICHIERS_MEMOIRE = list(MEMOIRE_INITIALE)
 
+# Fichiers cachés de l'appli Cook (.bookmarks, .shopping-list) et de Syncthing (.stfolder, .stversions…).
+IGNORER_RECETTES = [".*"]
+
 IGNORER_AGENT = ["references/documents/", "references/liens/", "pieces/"]
 
 # Le LLM n'a ni shell ni écriture (M-3) ; ces règles doublent les options de la ligne de commande.
@@ -70,7 +73,11 @@ def initialiser(config: Config) -> tuple[Depot, Depot]:
     (config.data / "pieces").mkdir(exist_ok=True)
 
     recettes = Depot(config.recettes, config.git_auteur, config.git_courriel)
-    recettes.initialiser()
+    recettes.initialiser(exclure=IGNORER_RECETTES)
+    # Syncthing ne doit pas partager le dépôt Git : il le corromprait.
+    exclusions = config.recettes / ".stignore"
+    if not exclusions.exists():
+        exclusions.write_text("// Le dépôt Git reste sur le serveur.\n/.git\n", encoding="utf-8")
     recettes.configurer_distant(config.git_remote_recettes)
 
     agent = config.agent

@@ -12,7 +12,6 @@ services:
     env_file: .env
     environment:
       GIT_SSH_COMMAND: ssh -i /run/secrets/cle_deploiement -o IdentitiesOnly=yes -o UserKnownHostsFile=/run/secrets/known_hosts
-      RCLONE_CONFIG: /run/secrets/rclone.conf
     volumes:
       - /srv/aide-culinaire:/srv/aide-culinaire
       # Sessions du CLI (D-7) : persistantes et incluses dans la sauvegarde.

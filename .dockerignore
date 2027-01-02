@@ -1,0 +1,10 @@
+# Les dépendances sont installées dans l'image : celles de la machine ne doivent pas les écraser.
+.git
+**/.venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+frontend/dist
+deploiement/.env
+deploiement/secrets

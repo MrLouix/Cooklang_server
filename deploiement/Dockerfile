@@ -12,7 +12,7 @@ FROM python:3.12-slim-bookworm
 ARG CLAUDE_CODE_VERSION=2.1.322
 ENV PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 
-# Node 22 repris de l'image officielle : le CLI Claude et le parseur Cooklang (WASM) en dépendent.
+# Node 22 repris de l'image officielle : le CLI Claude en dépend.
 COPY --from=pwa /usr/local/bin/node /usr/local/bin/node
 COPY --from=pwa /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
@@ -20,7 +20,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 
 # hadolint ignore=DL3008,DL3016
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git openssh-client rclone sqlite3 \
+        ca-certificates curl git openssh-client sqlite3 \
         poppler-utils tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
@@ -31,8 +31,8 @@ RUN useradd --create-home --uid 1000 cuisine
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock backend/
 RUN uv sync --project backend --frozen --no-dev --no-install-project
-COPY backend/outils/package.json backend/outils/package-lock.json backend/outils/
-RUN npm ci --prefix backend/outils --omit=dev
+COPY deploiement/installer-cook.sh /tmp/installer-cook.sh
+RUN /tmp/installer-cook.sh /usr/local/bin
 COPY backend/ backend/
 COPY agent/ agent/
 COPY --from=pwa /src/frontend/dist frontend/dist

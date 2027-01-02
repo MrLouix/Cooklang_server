@@ -13,7 +13,7 @@ Le serveur reproduit chez toi le projet claude.ai « Aide Culinaire » : un assi
 - Liste des discussions, réouverture et poursuite.
 - Mémoire persistante (matériel, préférences, habitudes).
 - Recherche web pour importer ou comparer des recettes.
-- Synchronisation Git + Google Drive vers le smartphone.
+- Recettes versionnées dans Git, partagées avec le smartphone par Syncthing, hors du serveur.
 - Page Paramètres : unités, présentation et préférences alimentaires (section 11).
 - Base documentaire de référence : documents locaux et liens web (section 12).
 
@@ -31,10 +31,9 @@ Le serveur reproduit chez toi le projet claude.ai « Aide Culinaire » : un assi
 | Hébergement | Mini-PC dédié, allumé en permanence | Linux (Debian ou Ubuntu), Docker Compose |
 | Interface | Web app dédiée, installable (PWA), mobile d'abord | Front et API à développer |
 | Moteur LLM | Claude Code CLI, abonnement Pro | Pas de clé API ; quota spécifique au mode non interactif (section 4), montant à vérifier plus tard |
-| Synchronisation | Git + Google Drive ; Syncthing en option | Git = source de vérité, Drive = miroir |
+| Synchronisation | Git dans le serveur, Syncthing en dehors (depuis janvier 2027, à la place de Google Drive) | Git = historique ; le dossier est partagé |
 | Remote Git | Dépôt GitHub privé | Clé de déploiement dédiée, push après chaque commit |
 | Smartphone | Android | Appli Cook sur dossier local ; dernier maillon à tester (section 7) |
-| Transition | Bascule nette | À la mise en service, le projet claude.ai n'écrit plus dans le dossier Drive |
 | Bergamot | Pas de reprise des recettes | Le serveur ne gère que les .cook du dépôt |
 | Accès distant | VPN Tailscale ou WireGuard | Aucun port exposé sur internet |
 | Utilisateurs | Toi seul | Une mémoire, pas de gestion de comptes |
@@ -51,12 +50,12 @@ Un seul service applicatif pilote le CLI Claude, écrit les fichiers lui-même e
 | Moteur | Exécute un tour de conversation | `claude -p` en sous-processus, sortie `stream-json` |
 | Base | Index des discussions, messages, propositions, journal de synchro | SQLite (fichier unique) |
 | Dépôt recettes | Source de vérité des .cook, classés par catégorie | Git, dépôt local + dépôt GitHub privé |
-| Synchro | Miroir vers Google Drive, option Syncthing | rclone, tâche déclenchée après chaque commit |
+| Synchro | Syncthing | Service séparé, sans lien avec l'API |
 | Réseau | Accès depuis le smartphone | Tailscale, HTTPS via `tailscale serve` |
 
 **Arborescence sur le serveur**
 
-- `/srv/aide-culinaire/recettes/` : dépôt Git des .cook (sous-dossiers de catégorie, identique au dossier Drive actuel).
+- `/srv/aide-culinaire/recettes/` (ou `AC_RECETTES`) : dépôt Git des .cook, par catégorie, partagé par Syncthing.
 - `/srv/aide-culinaire/agent/` : répertoire de travail du CLI, avec `CLAUDE.md` (instructions du projet, copiées telles quelles), `.claude/skills/recette-cook/SKILL.md` et `memoire/*.md`.
 - `/srv/aide-culinaire/data/app.db` : base SQLite.
 
@@ -66,7 +65,7 @@ Un seul service applicatif pilote le CLI Claude, écrit les fichiers lui-même e
 2. L'API lance le CLI dans `agent/`, en reprenant la session Claude de la discussion.
 3. La réponse est diffusée en streaming vers la PWA et enregistrée en base.
 4. Si la réponse contient une proposition de recette, la PWA affiche l'aperçu, le diff et un bouton « Enregistrer ».
-5. Sur validation, l'API vérifie la syntaxe Cooklang, écrit le fichier, commite, pousse, puis lance la synchro Drive.
+5. Sur validation, l'API vérifie la syntaxe Cooklang, écrit le fichier, commite et pousse.
 
 ## 4. Moteur LLM : Claude Code CLI
 
@@ -105,6 +104,9 @@ Le choix « CLI + abonnement Pro » fonctionne, mais le mode non interactif ne c
 - F-8 : chaque enregistrement produit un commit Git dont le message cite la discussion d'origine ; l'historique et la restauration d'une version sont accessibles depuis la PWA.
 - F-9 : l'assistant lit les recettes existantes avant de proposer une modification ou une variante, et ne propose jamais d'écraser un fichier sans le signaler.
 - F-10 : navigation dans les recettes par catégorie et recherche plein texte ; bouton « Discuter de cette recette » qui ouvre une discussion avec le fichier en contexte.
+- F-16 : édition directe : créer ou modifier un .cook dans la PWA, avec vérification en direct et aperçu par CookCLI, quantités à l'échelle et mise au propre sans perte. L'enregistrement suit F-7 à F-9 (validation, commit, pas d'écrasement silencieux) et les exclusions strictes (PA-5).
+- F-17 : retouche : depuis l'éditeur, une demande courte est confiée au moteur, sans outil ni session. Le résultat n'arrive que dans le brouillon ; M-3 et M-5 restent valables et le coût compte dans M-6.
+- F-18 : renommer ou supprimer une recette depuis son écran. L'image, les liens des autres recettes et les discussions suivent un renommage ; les versions antérieures restent consultables. Refus si le fichier a changé depuis son affichage.
 
 **Mémoire**
 
@@ -133,7 +135,7 @@ Les discussions claude.ai existantes ne sont pas accessibles au CLI. Une reprise
 
 ## 7. Synchronisation
 
-Le dépôt Git du serveur est la source de vérité ; Google Drive en est un miroir, et le smartphone lit un dossier local tenu à jour.
+Le dépôt Git du serveur garde l'historique ; le smartphone lit un dossier local tenu à jour par Syncthing.
 
 **Ce que l'appli Cook accepte**
 
@@ -142,23 +144,20 @@ L'appli lit soit un dossier choisi sur le téléphone et synchronisé par un ser
 **Exigences**
 
 - S-1 : après chaque commit, `git push` vers un dépôt GitHub privé.
-- S-2 : après chaque push, `rclone sync` du dépôt (hors `.git`) vers `Mon Drive/WORKSPACE/Recettes`. Les .cook restent des fichiers texte brut, sans conversion en Google Doc.
-- S-3 : avant chaque écriture, contrôle de divergence (`rclone check`). Un fichier modifié côté Drive (depuis le PC) est importé et commité comme « modification externe » avant toute écriture ; aucun écrasement silencieux.
-- S-4 : en cas de conflit sur un même fichier, les deux versions sont conservées (`<Nom>.conflit-<date>.cook`) et signalées dans la PWA.
-- S-5 : journal de synchro consultable (date, fichiers, résultat) et bouton « Resynchroniser ».
+- S-2 : le serveur ne synchronise pas les fichiers : Syncthing partage le dossier des recettes, hors `.git`.
+- S-3 : avant chaque écriture, et périodiquement, tout fichier changé hors du serveur est commité à part comme « modification externe » ; aucun écrasement silencieux.
+- S-4 : les copies de conflit de Syncthing (`<Nom>.sync-conflict-….cook`) sont signalées dans la PWA.
+- S-5 : journal consultable (date, fichiers, résultat) et bouton « Actualiser ».
 - S-6 : une recette enregistrée est visible sur le téléphone en moins de 2 minutes, réseau disponible.
 
-**Bascule** : la transition est nette. À la mise en service, le dossier Drive actuel est importé une fois dans le dépôt Git (commit initial), puis le projet claude.ai cesse d'y écrire ; le serveur devient le seul à créer et modifier les .cook.
 
 **Dernier maillon : du miroir au téléphone**
 
 | Option | Principe | Limite |
 | --- | --- | --- |
-| A. Dossier Drive direct | Pointer l'appli Cook sur le dossier Drive via le sélecteur de fichiers Android | Fonctionnement hors ligne incertain, à tester en premier |
-| B. Drive + appli de synchro de dossier | Une appli tierce télécharge le dossier Drive en local | Une appli de plus, délai de synchro |
 | C. Syncthing serveur → téléphone | Dossier local synchronisé directement par le réseau Tailscale | Syncthing à installer des deux côtés ; aucun cloud |
 
-Smartphone Android confirmé. Recommandation : tester A ; si la lecture hors ligne échoue, passer à C, qui supprime la dépendance à Drive pour le téléphone tout en gardant Drive comme sauvegarde.
+Smartphone Android confirmé ; option C retenue.
 
 ## 8. PWA, API et données
 
@@ -203,8 +202,8 @@ Le service n'écoute que sur l'interface VPN et le LLM n'a ni shell ni droit d'�
 - X-1 : écoute sur l'interface Tailscale uniquement ; HTTPS fourni par `tailscale serve` (nécessaire à l'installation de la PWA). Aucune redirection de port sur la box.
 - X-2 : mot de passe unique optionnel en plus du VPN, session par cookie.
 - X-3 : le contenu des pages web lues par l'assistant est traité comme non fiable. L'absence d'outil d'écriture et de shell (M-3) et la validation manuelle (F-6) bornent l'effet d'une injection d'instructions.
-- X-4 : secrets (jeton Claude, jeton rclone, clé de déploiement Git) hors dépôt, droits 600, jamais renvoyés par l'API.
-- X-5 : sauvegarde quotidienne de `data/`, `agent/memoire/` et des sessions CLI vers le NAS ; les recettes sont déjà couvertes par Git et Drive.
+- X-4 : secrets (jeton Claude, clé de déploiement Git) hors dépôt, droits 600, jamais renvoyés par l'API.
+- X-5 : sauvegarde quotidienne de `data/`, `agent/memoire/` et des sessions CLI vers le NAS ; les recettes sont déjà couvertes par Git et Syncthing.
 - X-6 : déploiement par `docker compose up -d` ; redémarrage automatique ; journaux consultables ; mise à jour du CLI par reconstruction de l'image, version figée.
 
 ## 10. Illustrations (v2)
@@ -289,7 +288,7 @@ Une fiche est un fichier Markdown par famille (brioche, pâte feuilletée levée
 - B-6 : chaque valeur chiffrée d'un diagnostic ou d'une correction porte sa source (fiche, document et page, ou URL). Une valeur issue des connaissances du modèle est marquée « non sourcé ».
 - B-7 : quand deux sources se contredisent, l'assistant donne les deux valeurs et leurs sources, sans trancher en silence.
 - B-8 : l'assistant peut proposer une nouvelle fiche ou un ajout à une fiche à partir d'un document ou d'un essai réussi ; rien n'entre dans les fiches sans ta validation (même mécanisme que F-5).
-- B-9 : fiches et liens sont versionnés dans Git ; les documents importés sont sauvegardés avec `data/` (X-5) et ne sont pas poussés vers GitHub ni vers Drive.
+- B-9 : fiches et liens sont versionnés dans Git ; les documents importés sont sauvegardés avec `data/` (X-5) et ne sont pas poussés vers GitHub.
 - B-10 : API `GET` / `POST` / `DELETE /api/references`, `GET /api/references/recherche?q=`, `GET` / `PUT /api/references/fiches/{nom}` ; table `sources` (id, type, titre, chemin ou URL, mode, état, ajoutée_le).
 - B-11 : l'ajout d'une source exige une URL publique consultable sans paiement ni compte ; le serveur vérifie que l'URL répond avant de l'enregistrer et signale les liens devenus inaccessibles.
 
@@ -329,15 +328,14 @@ Seul le manuel BCcampus est sous licence ouverte : il peut être copié en local
 | Crédit mensuel `claude -p` insuffisant | Assistant indisponible en fin de mois | Suivi du quota (M-6), Sonnet par défaut, moteur de secours par clé API (M-1) |
 | Changement des règles ou du format du CLI | Moteur cassé après mise à jour | Version du CLI figée, interface `Engine`, historique en base (D-4) |
 | Expiration du jeton d'authentification | Erreur à chaque tour | Détection de l'erreur, procédure de renouvellement documentée |
-| Écritures concurrentes côté Drive | Perte d'une modification | Contrôle de divergence et fichiers de conflit (S-3, S-4) |
-| Lecture du dossier Drive par l'appli Cook | Recettes absentes hors ligne | Option C, Syncthing (section 7) |
+| Écritures concurrentes hors du serveur | Perte d'une modification | Commit séparé des changements externes, refus si la cible a changé (S-3, S-4) |
 
 **Jalons**
 
 1. Maquette du moteur : un tour, une reprise de session, mesure du coût par tour. Décide de la viabilité du choix CLI.
 2. Chat en streaming et liste des discussions (sections 4 et 6).
 3. Propositions, validation, écriture .cook et Git (F-5 à F-10).
-4. Synchro GitHub et Drive, test sur le téléphone Android, puis bascule nette depuis le projet claude.ai (section 7).
+4. Push GitHub, partage Syncthing et test sur le téléphone Android (section 7).
 5. Mémoire, page Paramètres, recherche web, mode hors ligne de la PWA.
 6. Base documentaire : import, fiches de référence, citation des sources.
 7. v2 : illustrations.
@@ -346,7 +344,7 @@ Seul le manuel BCcampus est sous licence ouverte : il peut être copié en local
 
 - [ ] Soumettre une recette de brioche produit le diagnostic, le tableau en grammes et en % du boulanger et les œufs en grammes et en nombre, comme dans le projet actuel.
 - [ ] Aucun fichier n'est écrit sans appui sur « Enregistrer ».
-- [ ] La recette enregistrée apparaît dans Git, dans Drive et dans l'appli Cook en moins de 2 minutes.
+- [ ] La recette enregistrée apparaît dans Git et dans l'appli Cook en moins de 2 minutes.
 - [ ] Une discussion de la veille se rouvre et se poursuit avec son contexte, y compris après redémarrage du serveur.
 - [ ] Une préférence ajoutée à la mémoire est appliquée dans une nouvelle discussion.
 - [ ] Le service est injoignable hors du VPN.
@@ -359,5 +357,4 @@ Seul le manuel BCcampus est sous licence ouverte : il peut être copié en local
 
 - Système du smartphone : Android.
 - Remote Git : dépôt GitHub privé.
-- Transition : bascule nette ; le projet claude.ai cesse d'écrire dans le dossier Drive à la mise en service.
 - Recettes Bergamot : pas de reprise.

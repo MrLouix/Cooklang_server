@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS propositions (
     traite_le TEXT
 );
 CREATE INDEX IF NOT EXISTS propositions_chemin ON propositions(chemin);
+CREATE TABLE IF NOT EXISTS retouches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    moteur TEXT NOT NULL,
+    cout REAL NOT NULL DEFAULT 0,
+    cree_le TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS synchro (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     date TEXT NOT NULL,

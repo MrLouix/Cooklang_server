@@ -56,15 +56,66 @@ const captures = process.argv[2];
   // 5. Recettes : catégorie, contenu, historique, discussion liée
   await page.getByRole('link', { name: 'Recettes' }).click();
   await page.getByText('Brioche du dimanche').click();
-  await page.locator('pre.cook .c-ing').first().waitFor();
+  await page.getByRole('heading', { name: 'Ingrédients' }).waitFor();
   await photo('6-recette');
+  await page.getByRole('button', { name: '×2' }).click();
+  await page.getByText('500 g', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '×1' }).click();
+  await page.getByText('250 g', { exact: true }).waitFor();
   await page.getByRole('button', { name: /Historique \(1\)/ }).click();
   await page.getByText('Version actuelle').waitFor();
   await page.getByRole('button', { name: /Discussions \(1\)/ }).click();
   await page.getByText('Brioche renommée').waitFor();
 
-  // 6. Paramètres : changer « Œufs », la consigne est enregistrée
+  // 5 bis. Édition directe : erreur signalée en direct, retouche par l'assistant, enregistrement
+  await page.getByRole('button', { name: /Modifier/ }).click();
+  const zone = page.getByLabel('Recette Cooklang');
+  const original = await zone.inputValue();
+  await zone.fill(original + '\nAjouter @sel{1/0%g}.\n');
+  await page.getByText(/division par zéro/).waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Enregistrer' }).isDisabled());
+  await photo('6b-edition-erreur');
+  await zone.fill(original);
+  await page.getByText('Syntaxe Cooklang valide').waitFor();
+  await page.getByLabel('Demande de retouche à Claude').fill('plus de sucre');
+  await page.getByRole('button', { name: 'Retoucher' }).click();
+  await page.getByText('Sucre porté à 35 g.').waitFor();
+  await photo('6c-retouche');
+  await page.getByRole('button', { name: 'Garder' }).click();
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: /Historique \(2\)/ }).waitFor();
+  await page.getByText('35 g', { exact: true }).waitFor();
+
+  // 5 ter. Nouvelle recette ; le brouillon survit à un changement d'écran
   await page.getByRole('link', { name: 'Retour aux recettes' }).click();
+  await page.getByRole('link', { name: '+ Nouvelle' }).click();
+  await page.getByLabel('Nom').fill('Sirop simple');
+  await page.getByLabel('Type de plat').selectOption('boisson');
+  await page.getByRole('button', { name: 'Commencer' }).click();
+  await zone.fill((await zone.inputValue()) + 'Bouillir @eau{100%g} et @sucre{100%g}.\n');
+  await page.getByRole('link', { name: 'Recettes', exact: true }).click();
+  await page.getByRole('link', { name: '+ Nouvelle' }).click();
+  await page.getByRole('button', { name: 'Boisson/Sirop simple.cook' }).click();
+  await page.getByText('Brouillon non enregistré repris.').waitFor();
+  await page.getByRole('button', { name: 'Aperçu' }).click();
+  await page.getByText('100 g', { exact: true }).first().waitFor();
+  await photo('6d-nouvelle');
+  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByText('Boisson/Sirop simple.cook').waitFor();
+
+  // 5 quater. Renommer puis supprimer (la boîte de dialogue répond « Brioche renommée »)
+  await page.getByRole('button', { name: 'Options de la recette' }).click();
+  await photo('6e-options-recette');
+  await page.getByRole('button', { name: /Renommer/ }).click();
+  await page.getByText('Boisson/Brioche renommée.cook').waitFor();
+  await page.getByRole('button', { name: /Historique \(2\)/ }).click();
+  await page.getByRole('button', { name: 'Comparer à la version actuelle' }).click();
+  await page.getByText('title: Sirop simple').waitFor();
+  await page.getByRole('button', { name: 'Options de la recette' }).click();
+  await page.getByRole('button', { name: /Supprimer/ }).click();
+  await page.getByText('1 fichier', { exact: true }).waitFor();
+
+  // 6. Paramètres : changer « Œufs », la consigne est enregistrée
   await page.getByRole('link', { name: 'Paramètres' }).click();
   await page.getByLabel('Œufs').selectOption('grammes');
   await page.getByText(/Enregistré — appliqué/).waitFor();

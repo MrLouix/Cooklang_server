@@ -52,6 +52,9 @@ class MoteurFactice:
     def composer(self, demande: Demande) -> str:
         message = demande.message
         bas = message.lower()
+        if demande.ephemere and "<recette>" in message:
+            recette = message.partition("<recette>\n")[2].partition("\n</recette>")[0]
+            return f"Sucre porté à 35 g.\n\n````cook\n{recette.replace('{30%g}', '{35%g}')}\n````"
         if demande.ephemere:
             return "Brioche du dimanche" if "brioche" in bas else "Discussion culinaire"
         if "retiens" in bas:

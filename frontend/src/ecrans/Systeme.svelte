@@ -15,9 +15,7 @@
   const CIBLES = {
     github: 'GitHub (recettes)',
     'github-agent': 'GitHub (agent)',
-    drive: 'Google Drive',
-    import: 'Import depuis Drive',
-    conflit: 'Conflit',
+    import: 'Modifications externes',
   };
   const part = $derived(quota ? Math.min(100, (quota.cout / quota.credit) * 100) : 0);
 
@@ -118,10 +116,8 @@
             <dd>{sante.modele_defaut}</dd>
             <dt>Git</dt>
             <dd>{sante.git}</dd>
-            <dt>rclone</dt>
-            <dd>{sante.rclone}</dd>
-            <dt>Node (parseur Cooklang)</dt>
-            <dd>{sante.node}</dd>
+            <dt>CookCLI</dt>
+            <dd>{sante.cook}</dd>
             <dt>OCR</dt>
             <dd>{sante.ocr ? 'disponible' : 'absent'}</dd>
             <dt>Tours en file</dt>
@@ -160,45 +156,40 @@
       {/each}
     {:else if synchro}
       <section class="carte">
-        <h2>Destinations</h2>
+        <h2>Dossier des recettes</h2>
+        <p class="secondaire">Le partage avec tes appareils est assuré par Syncthing, en dehors du serveur.</p>
         <dl>
           <dt>GitHub</dt>
           <dd>{synchro.etat.github ? 'configuré' : 'non configuré'}</dd>
-          <dt>Google Drive</dt>
-          <dd>{synchro.etat.drive ? synchro.etat.destination : 'non configuré'}</dd>
+          <dt>Dossier</dt>
+          <dd>{synchro.etat.dossier}</dd>
           <dt>Dernier commit</dt>
           <dd>{synchro.etat.dernier_commit?.slice(0, 8) ?? '—'}</dd>
-          {#if synchro.etat.drive}
-            <dt>Miroir Drive</dt>
-            <dd>
-              {#if synchro.etat.dernier_commit === synchro.etat.dernier_commit_synchronise}<span class="etiquette ok">à jour</span>
-              {:else}<span class="etiquette alerte">en retard</span>{/if}
-            </dd>
-          {/if}
         </dl>
         {#if synchro.etat.conflits.length}
           <div class="encart alerte">
-            <strong>Conflits à départager</strong> — deux versions conservées :
+            <strong>Conflits à départager</strong> — copies laissées par Syncthing. Compare-les, puis supprime celle de trop depuis l'écran
+            Recettes :
             <ul>
               {#each synchro.etat.conflits as c}<li>{c}</li>{/each}
             </ul>
           </div>
         {/if}
-        {#if synchro.bilan?.importes?.length}<div class="encart ok">Importé depuis Drive : {synchro.bilan.importes.join(', ')}</div>{/if}
+        {#if synchro.bilan?.importes?.length}<div class="encart ok">
+            Modifications externes prises en compte : {synchro.bilan.importes.join(', ')}
+          </div>{/if}
         <button class="btn principal" onclick={resynchroniser} disabled={occupe || !app.enLigne}
-          >{occupe ? 'Synchronisation…' : 'Resynchroniser'}</button
+          >{occupe ? 'Actualisation…' : 'Actualiser'}</button
         >
       </section>
       <h2 style="margin:16px 0 8px">Journal</h2>
-      {#if synchro.journal.length === 0}<div class="vide">Aucune synchronisation pour l'instant.</div>{/if}
+      {#if synchro.journal.length === 0}<div class="vide">Rien pour l'instant.</div>{/if}
       <ul class="liste">
         {#each synchro.journal as j (j.id)}
           <li class="carte" style="padding:10px 12px;margin-bottom:6px">
             <div class="rangee">
               <strong style="flex:1">{CIBLES[j.cible] ?? j.cible}</strong>
-              <span class="etiquette {j.resultat === 'ok' ? 'ok' : j.resultat === 'conflit' ? 'alerte' : 'danger'}"
-                >{j.resultat === 'echec' ? 'échec' : j.resultat}</span
-              >
+              <span class="etiquette {j.resultat === 'ok' ? 'ok' : 'danger'}">{j.resultat === 'echec' ? 'échec' : j.resultat}</span>
             </div>
             <div class="secondaire">{dateComplete(j.date)}{j.fichiers.length ? ' · ' + j.fichiers.join(', ') : ''}</div>
             {#if j.erreur}<div class="secondaire" style="color:var(--danger)">{j.erreur}</div>{/if}
