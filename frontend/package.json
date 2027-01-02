@@ -14,23 +14,23 @@
     "e2e": "node e2e/parcours.cjs"
   },
   "dependencies": {
-    "diff": "^7.0.0",
-    "dompurify": "^3.2.0",
-    "marked": "^15.0.0"
+    "diff": "^10.0.1",
+    "dompurify": "^3.5.2",
+    "marked": "^18.4.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@sveltejs/vite-plugin-svelte": "^5.0.0",
-    "eslint": "^10.14.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-svelte": "^3.24.1",
-    "globals": "^17.14.0",
-    "jsdom": "^31.0.0",
-    "playwright": "^1.63.0",
-    "prettier": "^3.9.10",
-    "prettier-plugin-svelte": "^4.1.1",
-    "svelte": "^5.15.0",
-    "svelte-check": "^4.7.8",
-    "vite": "^6.0.0",
-    "vitest": "^3.0.0"
+    "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.63.1",
+    "svelte-check": "^4.8.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }
