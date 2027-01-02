@@ -227,12 +227,12 @@ Le plan ci-dessus a été suivi ; ces points diffèrent de ce qu'il annonçait.
 | Sujet | Plan | Réalisé | Raison |
 | --- | --- | --- | --- |
 | Modèle de `agent/` | `agent-modele/` | `agent/`, à la racine du dépôt | C'est là que les instructions et le skill ont été déposés |
-| Validation Cooklang | CookCLI | Paquet npm officiel `@cooklang/cooklang` (cooklang-rs en WASM) | C'est le parseur que cite le skill ; Node est déjà dans l'image pour le CLI. Tout avertissement du parseur est bloquant, comme le demande le skill |
+| Validation Cooklang | CookCLI | CookCLI, depuis l'édition directe (F-16) ; auparavant le paquet npm `@cooklang/cooklang` | Un seul binaire pour la validation, l'aperçu et la mise à l'échelle, et `backend/outils` disparaît. Tout avertissement du parseur est bloquant pour une proposition de l'assistant, comme le demande le skill ; il est seulement affiché dans l'éditeur |
 | Pièces jointes | `data/pieces/` | `agent/pieces/` (ignoré par Git) | L'outil `Read` du CLI est borné à son répertoire de travail |
 | Table `tours` | Table dédiée | État porté par `messages.etat`, file en mémoire | Un tour interrompu ne reprend pas : il est marqué en erreur au redémarrage |
 | Bloc `proposition` dans les messages | Conservé tel quel | Remplacé en base par un marqueur `[[proposition:ID]]` | La PWA affiche une carte sans réanalyser le texte ; le bloc est reconstitué quand l'historique est réinjecté |
 | Textes de domaine (PA-4) | Injectés selon le domaine | Idem, sauf « Matériel » et « Forme des réponses », toujours injectés | Ils s'appliquent à toute discussion |
-| Conflit Drive (S-4) | — | La version du Drive est rangée dans `<Nom>.conflit-<date>.cook`, celle du serveur garde le nom d'origine | Une seule règle, sans question posée en plein enregistrement |
+| Synchronisation (S-2 à S-4, C-9) | rclone vers Google Drive, script de bascule | Retirés en janvier 2027 : Syncthing partage le dossier, hors du serveur. Le serveur commite à part ce qu'il y trouve (`backend/app/synchro.py`) | Décision de Louis ; un service de moins dans l'application |
 | Second moteur par clé API (M-1) | Codé si la maquette l'exige | Codé (`backend/app/moteur/api_anthropic.py`), avec bascule automatique quand le crédit du CLI est épuisé | Demandé après coup ; non essayé contre la vraie API, faute de clé |
 | Moteur pour d'autres fournisseurs | Évoqué (« clé API Anthropic ou OpenRouter ») | Codé (`backend/app/moteur/openai_compat.py`) : tout fournisseur compatible OpenAI, en principal ou en secours | Demandé après coup ; non essayé contre un vrai fournisseur |
 | Migrations SQL numérotées | Prévues | Schéma unique créé au démarrage | Pas encore de version antérieure à migrer |

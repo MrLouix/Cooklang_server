@@ -30,7 +30,8 @@ class Config:
     # Synchronisation : vides = étape désactivée.
     git_remote_recettes: str = field(default_factory=lambda: _env("GIT_REMOTE_RECETTES"))
     git_remote_agent: str = field(default_factory=lambda: _env("GIT_REMOTE_AGENT"))
-    rclone_dest: str = field(default_factory=lambda: _env("RCLONE_DEST"))
+    # Dossier des recettes, partagé par Syncthing ; par défaut `<racine>/recettes`.
+    recettes: Path | None = field(default_factory=lambda: Path(v) if (v := _env("RECETTES")) else None)
     intervalle_controle: float = field(default_factory=lambda: float(_env("INTERVALLE_CONTROLE", "600")))
     git_auteur: str = field(default_factory=lambda: _env("GIT_AUTEUR", "Aide Culinaire"))
     git_courriel: str = field(default_factory=lambda: _env("GIT_COURRIEL", "aide-culinaire@localhost"))
@@ -55,13 +56,10 @@ class Config:
     jeton_fichier: str = field(default_factory=lambda: _env("JETON_FICHIER", "/run/secrets/claude_token"))
     front: Path = field(default_factory=lambda: Path(_env("FRONT", str(RACINE_CODE / "frontend" / "dist"))))
     agent_modele: Path = field(default_factory=lambda: Path(_env("AGENT_MODELE", str(RACINE_CODE / "agent"))))
-    outils_node: Path = field(
-        default_factory=lambda: Path(_env("OUTILS_NODE", str(RACINE_CODE / "backend" / "outils")))
-    )
+    cook_bin: str = field(default_factory=lambda: _env("COOK_BIN", "cook"))
 
-    @property
-    def recettes(self) -> Path:
-        return self.racine / "recettes"
+    def __post_init__(self):
+        self.recettes = self.recettes or self.racine / "recettes"
 
     @property
     def agent(self) -> Path:

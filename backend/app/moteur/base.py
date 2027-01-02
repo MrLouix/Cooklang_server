@@ -13,7 +13,8 @@ class Demande:
     modele: str
     session: str | None = None  # identifiant de session à reprendre
     consignes: str = ""  # ajout au prompt système
-    ephemere: bool = False  # tour sans outils ni session conservée (titres)
+    ephemere: bool = False  # tour sans outils ni session conservée (titres, retouches)
+    jetons_max: int = 1024  # longueur maximale d'un tour éphémère (moteur API)
 
 
 @dataclass

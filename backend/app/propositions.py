@@ -14,6 +14,7 @@ from .references import ErreurReference, nom_sur, valider_fiche
 
 BLOC = re.compile(r"(?ms)^(`{3,})proposition[ \t]*\n(.*?)^\1[ \t]*$")
 MARQUEUR = re.compile(r"\[\[proposition:(\d+)\]\]")
+INTERDITS = re.compile(r'[\\:*?"<>|\x00-\x1f]')  # refusés par Windows et Android
 CIBLES = ("recette", "memoire", "fiche")
 TYPES = ("creation", "modification", "variante")
 
@@ -151,29 +152,18 @@ class Propositions:
 
         # 1. Validation du contenu (F-7, B-8).
         if p["cible"] == "recette":
-            analyse = cooklang.analyser(contenu, ctx.config.outils_node)
-            if not analyse.valide:
-                self._noter_erreur(identifiant, "; ".join(analyse.erreurs))
-                raise Refus(
-                    422, "syntaxe", "Le fichier Cooklang est invalide.", erreurs=analyse.erreurs,
-                    message_assistant=(
+            try:
+                avertissements = self._controler_recette(contenu, confirmer_exclusions)
+            except Refus as refus:
+                if refus.code == "syntaxe":
+                    erreurs = refus.details["erreurs"]
+                    self._noter_erreur(identifiant, "; ".join(erreurs))
+                    refus.details["message_assistant"] = (
                         f"La validation Cooklang de `{chemin}` a échoué, le fichier n'a pas été enregistré :\n"
-                        + "\n".join(f"- {e}" for e in analyse.erreurs)
+                        + "\n".join(f"- {e}" for e in erreurs)
                         + "\n\nCorrige et propose de nouveau le fichier complet."
-                    ),
-                )  # fmt: skip
-            avertissements = analyse.avertissements
-            # 2. Exclusions strictes (PA-5).
-            alertes = verifier_exclusions(
-                ctx.parametres.lire(), analyse.ingredients, ctx.parametres.synonymes()
-            )
-            if alertes and not confirmer_exclusions:
-                raise Refus(
-                    409,
-                    "exclusions",
-                    "La recette contient un ingrédient en exclusion stricte.",
-                    alertes=alertes,
-                )
+                    )
+                raise
         elif p["cible"] == "fiche":
             erreurs = valider_fiche(contenu)
             if erreurs:
@@ -184,26 +174,10 @@ class Propositions:
         message = f"{libelle} : {chemin}\n\nDiscussion : {discussion['titre'] if discussion else '?'} ({p['discussion_id']})"
 
         with ctx.synchro.verrou:
-            conflits: list[str] = []
-            # 3. Contrôle de divergence avec Drive (S-3, S-4).
             if p["cible"] == "recette":
-                try:
-                    conflits = ctx.synchro.importer_externes(cible_ecriture=chemin)["conflits"]
-                except Exception as erreur:  # noqa: BLE001 — Drive injoignable : on écrit quand même, c'est journalisé
-                    ctx.synchro.journaliser(
-                        "drive", "echec", erreur=f"Contrôle de divergence impossible : {erreur}"[:500]
-                    )
-                    avertissements.append(
-                        "Contrôle de divergence avec Drive impossible ; il sera rejoué à la prochaine synchro."
-                    )
-            # 4. Le fichier a-t-il changé depuis la proposition ? Jamais d'écrasement silencieux (F-9).
-            if depot.empreinte(chemin) != p["sha_base"] and not forcer:
-                raise Refus(
-                    409, "fichier_modifie",
-                    "Le fichier a changé depuis la proposition. Vérifie le diff, puis confirme ou demande une correction.",
-                    original=depot.lire(chemin),
-                )  # fmt: skip
-            # 5. Écriture et commit (F-8).
+                ctx.synchro.importer_externes()
+            self.verifier_base(depot, chemin, p["sha_base"], forcer)
+            # Écriture et commit (F-8).
             if p["cible"] == "fiche":
                 sha = ctx.references.ecrire_fiche(PurePosixPath(chemin).stem, contenu, message)
             else:
@@ -215,9 +189,69 @@ class Propositions:
         return {
             "proposition": self.vue(identifiant),
             "commit": sha,
-            "conflits": conflits,
             "avertissements": avertissements,
         }
+
+    def enregistrer_edition(
+        self,
+        chemin: str,
+        contenu: str,
+        base: str | None,
+        confirmer_exclusions: bool = False,
+        forcer: bool = False,
+    ) -> dict:
+        """F-16 : recette écrite à la main. Mêmes contrôles et même commit qu'une proposition.
+
+        `base` est l'empreinte du fichier à l'ouverture de l'éditeur, vide pour une nouvelle recette.
+        """
+        depot = self.ctx.recettes
+        if depot.lire(chemin) is None:
+            try:
+                chemin = normaliser_chemin("recette", chemin)
+            except CheminInvalide as erreur:
+                raise Refus(400, "chemin", str(erreur)) from erreur
+            if INTERDITS.search(chemin):
+                raise Refus(400, "chemin", 'Un nom de recette ne peut pas contenir \\ : * ? " < > |')
+        contenu = contenu.replace("\r\n", "\n").rstrip() + "\n"
+        avertissements = self._controler_recette(contenu, confirmer_exclusions, strict=False)
+        with self.ctx.synchro.verrou:
+            self.ctx.synchro.importer_externes()
+            self.verifier_base(depot, chemin, base, forcer)
+            libelle = "Création" if depot.lire(chemin) is None else "Modification"
+            sha = depot.ecrire(chemin, contenu, f"{libelle} : {chemin}\n\nÉdition directe")
+        return {
+            "chemin": chemin,
+            "commit": sha,
+            "avertissements": avertissements,
+            "empreinte": depot.empreinte(chemin),
+        }
+
+    # --- contrôles communs ------------------------------------------------
+    def _controler_recette(self, contenu: str, confirmer_exclusions: bool, strict: bool = True) -> list[str]:
+        """Syntaxe (F-7) puis exclusions strictes (PA-5). Renvoie les avertissements non bloquants."""
+        analyse = cooklang.analyser(contenu, self.ctx.config.cook_bin, strict=strict)
+        if not analyse.valide:
+            raise Refus(422, "syntaxe", "Le fichier Cooklang est invalide.", erreurs=analyse.erreurs)
+        parametres = self.ctx.parametres
+        alertes = verifier_exclusions(parametres.lire(), analyse.ingredients, parametres.synonymes())
+        if alertes and not confirmer_exclusions:
+            raise Refus(
+                409, "exclusions", "La recette contient un ingrédient en exclusion stricte.", alertes=alertes
+            )
+        return analyse.avertissements
+
+    @staticmethod
+    def verifier_base(depot: Depot, chemin: str, base: str | None, forcer: bool) -> None:
+        """Le fichier a-t-il changé entre-temps ? Jamais d'écrasement silencieux (F-9)."""
+        actuelle = depot.empreinte(chemin)
+        if actuelle != base and not forcer:
+            raise Refus(
+                409, "fichier_modifie",
+                "Le fichier a changé entre-temps. Vérifie les différences avant de le remplacer."
+                if base
+                else "Une recette porte déjà ce nom.",
+                original=depot.lire(chemin), empreinte=actuelle,
+            )  # fmt: skip
 
     def _noter_erreur(self, identifiant: int, erreur: str) -> None:
         self.ctx.base.executer(

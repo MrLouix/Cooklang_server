@@ -4,10 +4,11 @@ import json
 from collections.abc import AsyncIterator
 
 from fastapi import HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from ..contexte import Contexte
 from ..depots import CheminInvalide
+from ..propositions import Refus
 
 
 def contexte(request: Request) -> Contexte:
@@ -23,6 +24,12 @@ def sse(flux: AsyncIterator[tuple[str, dict]]) -> StreamingResponse:
         generer(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def refuser(refus: Refus) -> JSONResponse:
+    return JSONResponse(
+        {"code": refus.code, "message": refus.message, **refus.details}, status_code=refus.statut
     )
 
 

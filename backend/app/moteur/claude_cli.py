@@ -102,7 +102,9 @@ class MoteurClaudeCLI:
         return args
 
     def environnement(self) -> dict[str, str]:
-        env = dict(os.environ)
+        # Le CLI préfère une clé API à la connexion du compte : on ne la lui transmet pas, pour que l'abonnement
+        # serve toujours. Le moteur `api`, s'il est choisi, lit la clé de son côté.
+        env = {c: v for c, v in os.environ.items() if c not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
         jeton = Path(self.config.jeton_fichier)
         if jeton.is_file():
             env["CLAUDE_CODE_OAUTH_TOKEN"] = jeton.read_text().strip()

@@ -1,0 +1,18 @@
+# Service utilisateur, sans Docker : utilise le CLI Claude Code déjà installé et connecté sur la machine.
+# Installation : voir docs/exploitation.md, « Installation sans Docker ».
+[Unit]
+Description=Aide Culinaire
+After=network-online.target
+
+[Service]
+# Dossier du dépôt cloné : à adapter.
+WorkingDirectory=%h/projects/Cooklang_server/backend
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AC_RACINE=%h/aide-culinaire
+EnvironmentFile=-%h/.config/aide-culinaire.env
+ExecStart=%h/projects/Cooklang_server/backend/.venv/bin/python -m app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
